@@ -1,0 +1,255 @@
+name: TapToDuck CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint & Syntax Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ruff
+        run: python -m pip install --upgrade pip ruff
+
+      - name: Run Ruff linter
+        run: ruff check taptoduck.py
+
+  test:
+    name: Test (${{ matrix.os }} / Python ${{ matrix.python-version }})
+    needs: lint
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.8", "3.10", "3.12"]
+        exclude:
+          # macOS arm64 runner'larda Python 3.8 kararlılığı için 3.10 ve 3.12 tutulur
+          - os: macos-latest
+            python-version: "3.8"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+          cache-dependency-path: "requirements.txt"
+
+      - name: Install Linux system dependencies (XKB & Xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon0 xvfb xauth
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Verify CLI help output
+        run: python taptoduck.py --help
+
+      - name: Run core logic & backend smoke tests (Linux with Xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a python -c "
+          import taptoduck
+          from types import SimpleNamespace
+          from evdev import ecodes
+
+          # 1. DuckyRecorder temel yazım ve kombinasyon testi
+          rec = taptoduck.DuckyRecorder(start_delay_ms=1000, command_delay_ms=150)
+          rec.on_press(SimpleNamespace(name='cmd', char=None))
+          rec.on_press(SimpleNamespace(name=None, char='r'))
+          rec.on_release(SimpleNamespace(name=None, char='r'))
+          rec.on_release(SimpleNamespace(name='cmd', char=None))
+          for ch in 'cmd':
+              rec.on_press(SimpleNamespace(name=None, char=ch))
+              rec.on_release(SimpleNamespace(name=None, char=ch))
+          rec.on_press(SimpleNamespace(name='enter', char=None))
+          rec.on_release(SimpleNamespace(name='enter', char=None))
+
+          expected = 'DELAY 1000\nGUI r\nDELAY 150\nSTRING cmd\nENTER\n'
+          assert rec.script() == expected, f'Beklenen: {expected!r}, Gelen: {rec.script()!r}'
+
+          # 2. XKB ve Evdev tablo doğrulaması
+          tables = taptoduck.build_evdev_tables(ecodes)
+          translator, layout, _ = taptoduck.make_xkb_translator('us')
+          assert translator is not None, 'libxkbcommon yuklenemedi'
+          assert layout == 'us'
+
+          # 3. Dosya adı temizleme ve ASCII dışı karakter filtresi
+          assert taptoduck.clean_filename('\x1b[20~payload.txt') == 'payload.txt'
+          assert taptoduck.is_unsupported_non_ascii('ğ') is True
+          assert taptoduck.is_ascii_printable('A') is True
+          print('Tum Linux cekirdek testleri basariyla gecti.')
+          "
+
+      - name: Run core logic smoke tests (Windows & macOS)
+        if: runner.os != 'Linux'
+        run: |
+          python -c "
+          import taptoduck
+          from types import SimpleNamespace
+
+          rec = taptoduck.DuckyRecorder(start_delay_ms=500, command_delay_ms=100)
+          for ch in 'echo ok':
+              rec.on_press(SimpleNamespace(name=None, char=ch))
+              rec.on_release(SimpleNamespace(name=None, char=ch))
+          rec.on_press(SimpleNamespace(name='enter', char=None))
+          rec.on_release(SimpleNamespace(name='enter', char=None))
+
+          expected = 'DELAY 500\nSTRING echo ok\nENTER\n'
+          assert rec.script() == expected, f'Beklenen: {expected!r}, Gelen: {rec.script()!r}'
+          print('Tum Windows/macOS cekirdek testleri basariyla gecti.')
+          "name: TapToDuck CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint & Syntax Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Ruff
+        run: python -m pip install --upgrade pip ruff
+
+      - name: Run Ruff linter
+        run: ruff check taptoduck.py
+
+  test:
+    name: Test (${{ matrix.os }} / Python ${{ matrix.python-version }})
+    needs: lint
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.8", "3.10", "3.12"]
+        exclude:
+          # macOS arm64 runner'larda Python 3.8 kararlılığı için 3.10 ve 3.12 tutulur
+          - os: macos-latest
+            python-version: "3.8"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+          cache-dependency-path: "requirements.txt"
+
+      - name: Install Linux system dependencies (XKB & Xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon0 xvfb xauth
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Verify CLI help output
+        run: python taptoduck.py --help
+
+      - name: Run core logic & backend smoke tests (Linux with Xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a python -c "
+          import taptoduck
+          from types import SimpleNamespace
+          from evdev import ecodes
+
+          # 1. DuckyRecorder temel yazım ve kombinasyon testi
+          rec = taptoduck.DuckyRecorder(start_delay_ms=1000, command_delay_ms=150)
+          rec.on_press(SimpleNamespace(name='cmd', char=None))
+          rec.on_press(SimpleNamespace(name=None, char='r'))
+          rec.on_release(SimpleNamespace(name=None, char='r'))
+          rec.on_release(SimpleNamespace(name='cmd', char=None))
+          for ch in 'cmd':
+              rec.on_press(SimpleNamespace(name=None, char=ch))
+              rec.on_release(SimpleNamespace(name=None, char=ch))
+          rec.on_press(SimpleNamespace(name='enter', char=None))
+          rec.on_release(SimpleNamespace(name='enter', char=None))
+
+          expected = 'DELAY 1000\nGUI r\nDELAY 150\nSTRING cmd\nENTER\n'
+          assert rec.script() == expected, f'Beklenen: {expected!r}, Gelen: {rec.script()!r}'
+
+          # 2. XKB ve Evdev tablo doğrulaması
+          tables = taptoduck.build_evdev_tables(ecodes)
+          translator, layout, _ = taptoduck.make_xkb_translator('us')
+          assert translator is not None, 'libxkbcommon yuklenemedi'
+          assert layout == 'us'
+
+          # 3. Dosya adı temizleme ve ASCII dışı karakter filtresi
+          assert taptoduck.clean_filename('\x1b[20~payload.txt') == 'payload.txt'
+          assert taptoduck.is_unsupported_non_ascii('ğ') is True
+          assert taptoduck.is_ascii_printable('A') is True
+          print('Tum Linux cekirdek testleri basariyla gecti.')
+          "
+
+      - name: Run core logic smoke tests (Windows & macOS)
+        if: runner.os != 'Linux'
+        run: |
+          python -c "
+          import taptoduck
+          from types import SimpleNamespace
+
+          rec = taptoduck.DuckyRecorder(start_delay_ms=500, command_delay_ms=100)
+          for ch in 'echo ok':
+              rec.on_press(SimpleNamespace(name=None, char=ch))
+              rec.on_release(SimpleNamespace(name=None, char=ch))
+          rec.on_press(SimpleNamespace(name='enter', char=None))
+          rec.on_release(SimpleNamespace(name='enter', char=None))
+
+          expected = 'DELAY 500\nSTRING echo ok\nENTER\n'
+          assert rec.script() == expected, f'Beklenen: {expected!r}, Gelen: {rec.script()!r}'
+          print('Tum Windows/macOS cekirdek testleri basariyla gecti.')
+          "
