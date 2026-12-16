@@ -1,7 +1,5 @@
 # TapToDuck
 
-[![TapToDuck CI](https://github.com/Heardss/TapToDuck/actions/workflows/ci.yml/badge.svg)](https://github.com/Heardss/TapToDuck/actions/workflows/ci.yml)
-
 Repository: [https://github.com/Heardss/TapToDuck](https://github.com/Heardss/TapToDuck)
 
 ```text
